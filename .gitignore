@@ -1,7 +1,5 @@
-__pycache__/
-*.pyc
-build/
-dist/
-*.spec
+/target/
+/dist/
 *.exe
-rust_scanner/
+*.sqlite3*
+*.scan.lock

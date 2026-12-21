@@ -1,29 +1,36 @@
 name: Update latest.json
-
 on:
   release:
     types: [published]
-
+permissions:
+  contents: write
 jobs:
   update-latest:
+    if: github.event.release.prerelease == false
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v3
-
-      - name: Create latest.json
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Record published binary and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        shell: bash
         run: |
-          echo '{
-            "version": "${{ github.event.release.tag_name }}",
-            "download_url": "https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/DiskManager.exe",
-            "notes": "${{ github.event.release.body }}"
-          }' > latest.json
-
-      - name: Commit and push
-        run: |
-          git config user.name "github-actions"
-          git config user.email "actions@github.com"
+          set -euo pipefail
+          [[ "$TAG" =~ ^v?[0-9]+(\.[0-9]+){1,3}$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$TAG" ]] || exit 0
+          gh release download "$TAG" --pattern DiskManager.exe --dir "$RUNNER_TEMP"
+          sha=$(sha256sum "$RUNNER_TEMP/DiskManager.exe" | cut -d' ' -f1)
+          jq --arg sha "$sha" '.release | {
+            version: (.tag_name | ltrimstr("v")),
+            download_url: (.assets[] | select(.name == "DiskManager.exe") | .browser_download_url),
+            notes: ((.body // "")[:5000]), sha256: $sha
+          }' "$GITHUB_EVENT_PATH" > latest.json
+          jq -e '.download_url | startswith("https://")' latest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add latest.json
-          git commit -m "Update latest.json"
-          git push
+          git diff --cached --quiet || git commit -m "Update manifest for $TAG"
+          git push origin HEAD:main
